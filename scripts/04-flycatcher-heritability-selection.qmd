@@ -35,12 +35,80 @@ str(data)
 data$fact_biometry
 ```
 
+# create data table for analysis
+```{r}
+data_analysis <- data$fact_pfadult_id_year |>
+  filter (sex==2) |>
+  dplyr::select(individual_id, year, arrivaldate) |>
+  dplyr::left_join(data$fact_pf_pedigree |> select (child_id,dad_id), by= c("individual_id"="child_id") )
 
+dplyr::n_distinct(data_analysis$individual_id)
+```
+
+# model making 
+
+```{r}
+# model arrival date with id as rand effect
+m1 <- glmmTMB::glmmTMB(arrivaldate ~ + (1|individual_id), 
+                      family = gaussian(link = "identity"),
+                      data = data_analysis
+)
+summary(m1)
+
+# calculate repeatability
+var_components <- as.data.frame(glmmTMB::VarCorr(m1)$cond)
+print(var_components)
+names(var_components)
+
+# Random effect variance
+var_individual <- as.numeric(glmmTMB::VarCorr(m1)$cond$individual_id[1, 1])
+
+# Residual variance
+var_residual <- sigma(m1)^2
+
+# Calculate repeatability
+R_m1 <- var_individual / (var_individual + var_residual)
+R_m1
+```
+
+# With year as rand effect 
+
+```{r}
+# model arrival date with id as rand effect
+m2 <- glmmTMB::glmmTMB(arrivaldate ~ + (1|individual_id) + (1|year), 
+                      family = gaussian(link = "identity"),
+                      data = data_analysis
+)
+summary(m2)
+
+# calculate repeatability
+var_components <- as.data.frame(glmmTMB::VarCorr(m2)$cond)
+print(var_components)
+names(var_components)
+
+# Random effect variance
+var_individual <- as.numeric(glmmTMB::VarCorr(m2)$cond$individual_id[1, 1])
+var_year <- as.numeric(glmmTMB::VarCorr(m2)$cond$year[1, 1])
+
+# Residual variance
+var_residual <- sigma(m2)^2
+
+# Calculate adjusted repeatability (ie var without the year component)
+R_m2 <- var_individual / (var_individual + var_residual)
+R_m2
+```
 # Calculate the heritability for a trait. Here arrival date is done as the example.
 Connect data from the pedigree with that of the adult trait data, in the following steps
 
 ```{r}
 ## make a data frame of average arrival date per individual over all years that this individual was breeding
+
+data_analysis <- data_analysis |>
+  dplyr::group_by(individual_id) |>
+  dplyr::mutate(avg_arrivaldate = mean(arrivaldate, na.rm = TRUE)) |>
+  dplyr::ungroup()
+names(data_analysis)
+
 ## include sex of the individual in that dataframe. Call it id_arrival
 
 
@@ -50,24 +118,48 @@ Connect data from the pedigree with that of the adult trait data, in the followi
 ## use id_arrival as data file for arrival dates of individuals (both father and son)
 ## that the dataframe data$fact_pf_pedigree as starting point
 ## since in the pedrigree there are several individual_id's (child, father, mother), you should join with "left_join(id_arrival, join_by(child_id==individual_id))"
-
-
- 
 ## The heritability can be calculated as the slope of the regression
 # of child phenotype to parent phenotype.
 # In case we use a single parent, the have to double the slope to come
 # to a value of heritability 
 
+#create table with all inv who have a dad, their avg arrival date, their dad avg arrival date 
+heritability_data <- data_analysis |>
+  dplyr::distinct(individual_id, dad_id, avg_arrivaldate) |>
+  dplyr::left_join(
+    data_analysis |>
+      dplyr::distinct(individual_id, avg_arrivaldate),
+    by = c("dad_id" = "individual_id"),
+    suffix = c("_offspring", "_father")
+  ) |>
+  dplyr::filter(
+    !is.na(dad_id),
+    !is.na(avg_arrivaldate_father),
+    !is.na(avg_arrivaldate_offspring)
+  )
+
+#parent offspring regression
+m_heritability <- lm(
+  avg_arrivaldate_offspring ~ avg_arrivaldate_father,
+  data = heritability_data
+)
+
+summary(m_heritability)
+
+#regression slope
+slope <- coef(m_heritability)[["avg_arrivaldate_father"]]
+#heritability
+h2 <- 2 * slope
+h2
+
+nrow(heritability_data)
 
 
-
-
-
-````
+```
 
 One potential problem with this heritability is that it is artificially high, because parents and offspring share more the same environment, than unrelated individuals
 This is e.g. the case because arrival date has been changing over the years, and hence fathers that bred in the early days, also had offspring from these early years
-We want to correct for this. I have this as an example that I will show in class.
+#We want to correct for this. I have this as an example that I will show in class.
 
 
 # Selection differential
@@ -78,8 +170,32 @@ Based on fact_pfadult_id_year, you make a new dataframe called seldif.
 For this you filter for the right sex, group by year, and calculate the average of the trait, the SD of the trait, the sum of the multiplication trait*fitness, and the sum of the fitness.
 The weighted mean for the trait is then: (trait*fitness)/sum of fitness.
 
+```{r}
+seldif <- data$fact_pfadult_id_year |>
+  dplyr::filter(sex == 2) |>
+  dplyr::select(individual_id, year, arrivaldate, recruits, survival) |>
+  dplyr::group_by(year) |>
+  dplyr::mutate( mean_arrivaldate = mean(arrivaldate, na.rm = TRUE),
+                 sd_arrivaldate = sd(arrivaldate, na.rm = TRUE),
+                 weighted_mean_arrivaldate_recruits = sum(arrivaldate * recruits, na.rm = TRUE) / sum(recruits, na.rm = TRUE),
+                 weighted_mean_arrivaldate_survival = sum(arrivaldate * survival, na.rm = TRUE) / sum(survival, na.rm = TRUE)
+  ) 
+
+```
+
 Now you can calculate for each year the selection differential as: (weighted mean(trait)- mean (trait))/(SD(trait))
 To arrive at the selection differential for the whole period, you average all these annual selection differentials.
+
+```{r}
+seldif <- seldif |>
+  dplyr::group_by(year) |>
+  dplyr::mutate(
+    selDifferential_recruits = (weighted_mean_arrivaldate_recruits - mean_arrivaldate) / sd_arrivaldate,
+    selDifferential_survival = (weighted_mean_arrivaldate_survival - mean_arrivaldate) / sd_arrivaldate
+  )
+mean(seldif$selDifferential_recruits, na.rm=TRUE)
+mean(seldif$selDifferential_survival, na.rm=TRUE)
+```
 
 ```{r}
 

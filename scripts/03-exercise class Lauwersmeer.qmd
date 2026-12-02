@@ -83,6 +83,7 @@ hist(residuals(m1))
 
 # step 2. linear regression - density as factor
 ```{r}
+
 data_F <- data_F |>
   dplyr::mutate(density_cat = as.factor(annual_density)) # create a new density variable that is treated as a factor
 
@@ -231,6 +232,7 @@ m7 <- glmmTMB::glmmTMB(
   family = gaussian(link = "identity"),
   data = data_F
 )
+#as slope of pop and within indv (centered) is same and CI fits within the other/ overlaps, can say that its plasticity, everyone is just adapting to the cdt in that year
 
 summary(m7)
 confint(m7)
