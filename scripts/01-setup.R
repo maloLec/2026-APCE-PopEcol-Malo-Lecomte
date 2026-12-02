@@ -1,6 +1,6 @@
 # 01 Header ------------------------------------------------------
 # title: setting your working environment
-# use: include in your script with source(here::here("scripts", "01-setup.R"))
+2# use: include in your script with source(here::here("scripts", "01-setup.R"))
 # author: Han Olff
 # date: 2026-08-29
 # project: ERS2026
