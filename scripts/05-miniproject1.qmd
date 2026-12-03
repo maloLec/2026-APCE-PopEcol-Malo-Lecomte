@@ -1,0 +1,312 @@
+---
+title: "01- miniproject 1"
+subtitle: "Is the time between clutch laying influenced by temperature "
+author: "Malo Lecomte"
+date: "2026-12-3"
+editor_options:
+  chunk_output_type: console
+execute:
+  output: false
+  warning: false
+  message: false
+---
+# First read the setup file for functions as reading your google sheet database. 
+```{r}
+# include the setup file 
+source(here::here("scripts","01-setup.R"))
+```
+
+# authenticate & read the Google sheets database
+This now reads the Lauwersmeer data file from great tits
+
+```{r}
+gsheets_auth()  
+
+
+data<-read_gsdb("")
+
+# This is needed for comments
+
+str()
+str()
+```
+
+# select the data needed for the exercise
+
+```{r}
+#select data neede for exercise
+data_analysis <- data
+
+```
+
+# check for outliers
+```{r}
+#for example: 
+hist(data_analysis$delta_layclutch)
+```
+
+# step 1: linear regression
+ ```{r}
+ m1<-lm(delta_layclutch~temperature, data=data_analysis)
+summary(m1)
+```
+
+# check residuals
+```{r}
+# check residuals
+plot(m1)
+hist(residuals(m1))
+#check ers miniproj for dharma checks
+```
+
+# model rand effect ID
+```{r}
+
+m2 <- glmmTMB::glmmTMB(
+  delta_layclutch ~ +(1|individual_id), 
+  family = gaussian(link = "identity"),
+  data = data_analysis
+)
+m2
+summary(m2)
+confint(m2)
+```
+
+# calculating repeatability of trait based on m2
+```{r}
+# Extract variance components
+var_components <- as.data.frame(glmmTMB::VarCorr(m2)$cond)
+print(var_components)
+names(var_components)
+
+# Random effect variance
+var_individual <- as.numeric(glmmTMB::VarCorr(m2)$cond$individual_id[1, 1])
+
+# Residual variance
+var_residual <- sigma(m2)^2
+
+# Calculate repeatability
+R_m2 <- var_individual / (var_individual + var_residual)
+R_m2
+```
+
+# model rand effect ID + rand effect plot
+```{r}
+
+m3 <- glmmTMB::glmmTMB(
+  delta_layclutch ~ +(1|individual_id) + (1|system_id), 
+  family = gaussian(link = "identity"),
+  data = data_analysis
+)
+m3
+summary(m3)
+confint(m3)
+```
+
+# calculating adjusted repeatability of trait based on m3
+```{r}
+# calculate repeatability
+var_components <- as.data.frame(glmmTMB::VarCorr(m3)$cond)
+print(var_components)
+names(var_components)
+
+# Random effect variance
+var_individual <- as.numeric(glmmTMB::VarCorr(m3)$cond$individual_id[1, 1])
+var_system <- as.numeric(glmmTMB::VarCorr(m3)$cond$system_id[1, 1])
+
+# Residual variance
+var_residual <- sigma(m3)^2
+
+# Calculate adjusted repeatability (ie var without the year component)
+R_m3 <- var_individual / (var_individual + var_residual)
+R_m3
+```
+
+# model temperature + rand effect ID m4
+```{r}
+m4 <- glmmTMB::glmmTMB(
+  delta_layclutch ~ temperature + (1|individual_id), 
+  family = gaussian(link = "identity"),
+  data = data_analysis
+)
+m4
+summary(m4)
+confint(m4)
+```
+
+# calculating repeatability of trait based on m4
+```{r}
+# Extract variance components
+var_components <- as.data.frame(glmmTMB::VarCorr(m4)$cond)
+print(var_components)
+names(var_components)
+
+# Random effect variance
+var_individual <- as.numeric(glmmTMB::VarCorr(m4)$cond$individual_id[1, 1])
+
+# Residual variance
+var_residual <- sigma(m4)^2
+
+# Calculate repeatability
+R_m4 <- var_individual / (var_individual + var_residual)
+R_m4
+```
+
+# model temperature x origin + rand effect ID m5
+```{r}
+m5 <- glmmTMB::glmmTMB(
+  delta_layclutch ~ temperature * origin + (1|individual_id), 
+  family = gaussian(link = "identity"),
+  data = data_analysis
+)
+m5
+summary(m5)
+confint(m5)
+```
+
+# calculating repeatability of trait based on m5
+```{r}
+# Extract variance components
+var_components <- as.data.frame(glmmTMB::VarCorr(m5)$cond)
+print(var_components)
+names(var_components)
+
+# Random effect variance
+var_individual <- as.numeric(glmmTMB::VarCorr(m5)$cond$individual_id[1, 1])
+
+# Residual variance
+var_residual <- sigma(m5)^2
+
+# Calculate repeatability
+R_m5 <- var_individual / (var_individual + var_residual)
+R_m5
+```
+
+# model temperature x origin + rand effect ID + rand effect plot m6
+```{r}
+m6 <- glmmTMB::glmmTMB(
+  delta_layclutch ~ temperature * origin + (1|individual_id) + (1|system_id), 
+  family = gaussian(link = "identity"),
+  data = data_analysis
+)
+m6
+summary(m6)
+confint(m6)
+```
+
+# calculating adjusted repeatability of trait based on m6
+```{r}
+# calculate repeatability
+var_components <- as.data.frame(glmmTMB::VarCorr(m6)$cond)
+print(var_components)
+names(var_components)
+
+# Random effect variance
+var_individual <- as.numeric(glmmTMB::VarCorr(m6)$cond$individual_id[1, 1])
+var_system <- as.numeric(glmmTMB::VarCorr(m6)$cond$system_id[1, 1])
+
+# Residual variance
+var_residual <- sigma(m6)^2
+
+# Calculate adjusted repeatability (ie var without the year component)
+R_m6 <- var_individual / (var_individual + var_residual)
+R_m6
+```
+
+# within subject centering
+```{r}
+
+# Center temperature per individual
+data_analysis <- data_analysis |>
+  dplyr::group_by(individual_id) |>
+  dplyr::mutate(
+    avg_temperature = mean(temperature, na.rm = TRUE),
+    temperature_cen = temperature - avg_temperature
+  ) |>
+  dplyr::ungroup()
+```
+
+# model with within and between individual effect
+```{r}
+m7 <- glmmTMB::glmmTMB(
+   delta_layclutch ~ temperature_cen * origin + avg_temperature * origin+ (1|individual_id) + (1|system_id), 
+  family = gaussian(link = "identity"),
+  data = data_analysis
+)
+
+m7
+summary(m7)
+confint(m7)
+```
+
+# visualising the within and between individual effect
+
+```{r}
+library(data.table)
+library(ggeffects)
+library(ggplot2)
+
+# Predictions for between-individual temperature effect
+pred_between <- as.data.table(
+  ggpredict(m7, terms = c("avg_temperature [all]", "origin"))
+)
+
+# Predictions for within-individual temperature effect
+pred_within <- as.data.table(
+  ggpredict(m7, terms = c("temperature_cen [all]", "origin"))
+)
+
+# Shift within-individual x-axis to comparable temperature range
+temp_midrange <- mean(c(
+  min(data_analysis$temperature, na.rm = TRUE),
+  max(data_analysis$temperature, na.rm = TRUE)
+))
+
+pred_within$temp_absolute <- pred_within$x + temp_midrange
+
+# Plot
+FigureCentring <- ggplot() +
+
+  # Between-individual effect (dashed)
+  geom_ribbon(
+    data = pred_between,
+    aes(x = x, ymin = conf.low, ymax = conf.high, fill = group),
+    alpha = 0.15
+  ) +
+  geom_line(
+    data = pred_between,
+    aes(x = x, y = predicted, colour = group),
+    linewidth = 0.9,
+    linetype = 2
+  ) +
+
+  # Within-individual effect (solid)
+  geom_ribbon(
+    data = pred_within,
+    aes(x = temp_absolute, ymin = conf.low, ymax = conf.high, fill = group),
+    alpha = 0.15
+  ) +
+  geom_line(
+    data = pred_within,
+    aes(x = temp_absolute, y = predicted, colour = group),
+    linewidth = 1.2
+  ) +
+
+  scale_colour_npg() +
+  scale_fill_npg() +
+
+  labs(
+    x = "Temperature",
+    y = "Time between laying events",
+    colour = "Origin",
+    fill = "Origin"
+  ) +
+
+  theme_classic()
+
+print(FigureCentring)
+```
+
+
+
+#repeat for temperature X aggressiveness if have time 
