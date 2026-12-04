@@ -16,27 +16,76 @@ execute:
 source(here::here("scripts","01-setup.R"))
 ```
 
-# authenticate & read the Google sheets database
-This now reads the Lauwersmeer data file from great tits
-
+# data access
+First obtained from local then uploaded to positron
 ```{r}
-gsheets_auth()  
+library(readxl)
+#first time upload from computer 
+#th_summary <- read_excel("/Users/malo/Desktop/Uni/APCE 2026/miniproject1/TH_summary.xlsx")
+#temperature <- read_excel("/Users/malo/Desktop/Uni/APCE 2026/miniproject1/Left-ABC 2024-07-29 11_11_33 CEST(1).xlsx")
+#dplyr::n_distinct(th_summary$TH_ID)
 
+#adding files to positron 
+#write.csv(
+#  th_summary,
+#  here::here("data", "th_summary.csv"),
+#  row.names = FALSE
+#)
+#write.csv(
+#  temperature,
+#  here::here("data", "temperature.csv"),
+#  row.names = FALSE
+#)
 
-data<-read_gsdb("")
-
-# This is needed for comments
-
-str()
-str()
 ```
 
 # select the data needed for the exercise
 
 ```{r}
-#select data neede for exercise
-data_analysis <- data
+#select data needed for exercise
+th_summary <- read.csv(here::here("data", "th_summary.csv"))
+temperature <- read.csv(here::here("data", "temperature.csv"))
 
+data_analysis <- th_summary |>
+  dplyr::select( TH_ID, TH_pop, system, clutch_date, TH_mean_agg_time, treatment)
+data_analysis$clutch_date <- as.Date(data_analysis$clutch_date, format = "%Y-%m-%d")
+
+#calculate time between clutch laying 
+data_analysis <- data_analysis |>
+  group_by(TH_ID) |>
+  arrange(clutch_date, .by_group = TRUE) |>
+  mutate(
+    delta_layclutch = as.numeric(
+      clutch_date - lag(clutch_date)
+    )
+  ) |>
+  ungroup()
+
+#adding avg daily temperature
+temperature$Date.Time..CEST. <- as.Date(temperature$Date.Time..CEST., format = "%Y-%m-%d")
+data_analysis <- data_analysis |>
+  left_join(
+    temperature |>
+      mutate(date = as.Date(Date.Time..CEST.)) |>
+      group_by(date) |>
+      summarise(
+        daily_temperature = mean(Temperature....C, na.rm = TRUE),
+        .groups = "drop"
+      ),
+    by = c("clutch_date" = "date")
+  )
+
+# how many individuals have at least 1 interval
+data_analysis |>
+  filter(!is.na(delta_layclutch)) |>
+  summarise(n_individuals = n_distinct(TH_ID))
+#how many have x interval
+data_analysis |>
+  filter(!is.na(delta_layclutch)) |>
+  group_by(TH_ID) |>
+  summarise(n_delta_layclutch = n(), .groups = "drop") |>
+  count(n_delta_layclutch, name = "n_individuals") |>
+  arrange(n_delta_layclutch)
 ```
 
 # check for outliers
@@ -47,10 +96,22 @@ hist(data_analysis$delta_layclutch)
 
 # step 1: linear regression
  ```{r}
- m1<-lm(delta_layclutch~temperature, data=data_analysis)
+ m1<-lm(delta_layclutch~daily_temperature, data=data_analysis)
 summary(m1)
 ```
 
+# visualisation regression
+
+```{r}
+ggplot(data_analysis, aes(x = daily_temperature, y = delta_layclutch)) +
+  geom_point(alpha = 0.4) +
+  geom_smooth(method = "lm", se = TRUE) +
+  theme_classic() +
+  labs(
+    x = "Daily temperature",
+    y = "Time between clutches (days)"
+  )
+```
 # check residuals
 ```{r}
 # check residuals
@@ -63,7 +124,7 @@ hist(residuals(m1))
 ```{r}
 
 m2 <- glmmTMB::glmmTMB(
-  delta_layclutch ~ +(1|individual_id), 
+  delta_layclutch ~ +(1|TH_ID), 
   family = gaussian(link = "identity"),
   data = data_analysis
 )
@@ -80,7 +141,7 @@ print(var_components)
 names(var_components)
 
 # Random effect variance
-var_individual <- as.numeric(glmmTMB::VarCorr(m2)$cond$individual_id[1, 1])
+var_individual <- as.numeric(glmmTMB::VarCorr(m2)$cond$TH_ID[1, 1])
 
 # Residual variance
 var_residual <- sigma(m2)^2
@@ -94,7 +155,7 @@ R_m2
 ```{r}
 
 m3 <- glmmTMB::glmmTMB(
-  delta_layclutch ~ +(1|individual_id) + (1|system_id), 
+  delta_layclutch ~ +(1|TH_ID) + (1|system), 
   family = gaussian(link = "identity"),
   data = data_analysis
 )
@@ -111,8 +172,8 @@ print(var_components)
 names(var_components)
 
 # Random effect variance
-var_individual <- as.numeric(glmmTMB::VarCorr(m3)$cond$individual_id[1, 1])
-var_system <- as.numeric(glmmTMB::VarCorr(m3)$cond$system_id[1, 1])
+var_individual <- as.numeric(glmmTMB::VarCorr(m3)$cond$TH_ID[1, 1])
+var_system <- as.numeric(glmmTMB::VarCorr(m3)$cond$system[1, 1])
 
 # Residual variance
 var_residual <- sigma(m3)^2
@@ -125,7 +186,7 @@ R_m3
 # model temperature + rand effect ID m4
 ```{r}
 m4 <- glmmTMB::glmmTMB(
-  delta_layclutch ~ temperature + (1|individual_id), 
+  delta_layclutch ~ daily_temperature + (1|TH_ID), 
   family = gaussian(link = "identity"),
   data = data_analysis
 )
@@ -142,7 +203,7 @@ print(var_components)
 names(var_components)
 
 # Random effect variance
-var_individual <- as.numeric(glmmTMB::VarCorr(m4)$cond$individual_id[1, 1])
+var_individual <- as.numeric(glmmTMB::VarCorr(m4)$cond$TH_ID[1, 1])
 
 # Residual variance
 var_residual <- sigma(m4)^2
@@ -155,7 +216,7 @@ R_m4
 # model temperature x origin + rand effect ID m5
 ```{r}
 m5 <- glmmTMB::glmmTMB(
-  delta_layclutch ~ temperature * origin + (1|individual_id), 
+  delta_layclutch ~ daily_temperature * TH_pop + (1|TH_ID), 
   family = gaussian(link = "identity"),
   data = data_analysis
 )
@@ -172,7 +233,7 @@ print(var_components)
 names(var_components)
 
 # Random effect variance
-var_individual <- as.numeric(glmmTMB::VarCorr(m5)$cond$individual_id[1, 1])
+var_individual <- as.numeric(glmmTMB::VarCorr(m5)$cond$TH_ID[1, 1])
 
 # Residual variance
 var_residual <- sigma(m5)^2
@@ -185,7 +246,12 @@ R_m5
 # model temperature x origin + rand effect ID + rand effect plot m6
 ```{r}
 m6 <- glmmTMB::glmmTMB(
-  delta_layclutch ~ temperature * origin + (1|individual_id) + (1|system_id), 
+  delta_layclutch ~ daily_temperature * TH_pop + (1|TH_ID) + (1|system), 
+  family = gaussian(link = "identity"),
+  data = data_analysis
+)
+m6 <- glmmTMB::glmmTMB(
+  delta_layclutch ~ daily_temperature + TH_pop + (1|TH_ID) + (1|system), 
   family = gaussian(link = "identity"),
   data = data_analysis
 )
@@ -202,8 +268,8 @@ print(var_components)
 names(var_components)
 
 # Random effect variance
-var_individual <- as.numeric(glmmTMB::VarCorr(m6)$cond$individual_id[1, 1])
-var_system <- as.numeric(glmmTMB::VarCorr(m6)$cond$system_id[1, 1])
+var_individual <- as.numeric(glmmTMB::VarCorr(m6)$cond$TH_ID[1, 1])
+var_system <- as.numeric(glmmTMB::VarCorr(m6)$cond$system[1, 1])
 
 # Residual variance
 var_residual <- sigma(m6)^2
@@ -218,18 +284,18 @@ R_m6
 
 # Center temperature per individual
 data_analysis <- data_analysis |>
-  dplyr::group_by(individual_id) |>
+  dplyr::group_by(TH_ID) |>
   dplyr::mutate(
-    avg_temperature = mean(temperature, na.rm = TRUE),
-    temperature_cen = temperature - avg_temperature
+    avg_temperature = mean(daily_temperature, na.rm = TRUE),
+    temperature_cen = daily_temperature - avg_temperature
   ) |>
   dplyr::ungroup()
 ```
 
-# model with within and between individual effect
+# model with within and between individual effect and origin m7
 ```{r}
 m7 <- glmmTMB::glmmTMB(
-   delta_layclutch ~ temperature_cen * origin + avg_temperature * origin+ (1|individual_id) + (1|system_id), 
+   delta_layclutch ~ temperature_cen + avg_temperature + TH_pop + (1|TH_ID) + (1|system), 
   family = gaussian(link = "identity"),
   data = data_analysis
 )
@@ -239,7 +305,7 @@ summary(m7)
 confint(m7)
 ```
 
-# visualising the within and between individual effect
+# visualising the within and between individual effect of m7
 
 ```{r}
 library(data.table)
@@ -248,18 +314,18 @@ library(ggplot2)
 
 # Predictions for between-individual temperature effect
 pred_between <- as.data.table(
-  ggpredict(m7, terms = c("avg_temperature [all]", "origin"))
+  ggpredict(m7, terms = c("avg_temperature [all]", "TH_pop"))
 )
 
 # Predictions for within-individual temperature effect
 pred_within <- as.data.table(
-  ggpredict(m7, terms = c("temperature_cen [all]", "origin"))
+  ggpredict(m7, terms = c("temperature_cen [all]", "TH_pop"))
 )
 
 # Shift within-individual x-axis to comparable temperature range
 temp_midrange <- mean(c(
-  min(data_analysis$temperature, na.rm = TRUE),
-  max(data_analysis$temperature, na.rm = TRUE)
+  min(data_analysis$daily_temperature, na.rm = TRUE),
+  max(data_analysis$daily_temperature, na.rm = TRUE)
 ))
 
 pred_within$temp_absolute <- pred_within$x + temp_midrange
@@ -273,12 +339,11 @@ FigureCentring <- ggplot() +
     aes(x = x, ymin = conf.low, ymax = conf.high, fill = group),
     alpha = 0.15
   ) +
-  geom_line(
-    data = pred_between,
-    aes(x = x, y = predicted, colour = group),
-    linewidth = 0.9,
-    linetype = 2
-  ) +
+geom_line(
+  data = pred_between,
+  aes(x = x, y = predicted, colour = group, linetype = "Between-individual"),
+  linewidth = 0.9
+) +
 
   # Within-individual effect (solid)
   geom_ribbon(
@@ -286,14 +351,21 @@ FigureCentring <- ggplot() +
     aes(x = temp_absolute, ymin = conf.low, ymax = conf.high, fill = group),
     alpha = 0.15
   ) +
-  geom_line(
-    data = pred_within,
-    aes(x = temp_absolute, y = predicted, colour = group),
-    linewidth = 1.2
-  ) +
+geom_line(
+  data = pred_within,
+  aes(x = temp_absolute, y = predicted, colour = group, linetype = "Within-individual"),
+  linewidth = 1.2
+)+
 
   scale_colour_npg() +
   scale_fill_npg() +
+  scale_linetype_manual(
+  name = "Temperature effect",
+  values = c(
+    "Between-individual" = "dashed",
+    "Within-individual" = "solid"
+  )
+)+
 
   labs(
     x = "Temperature",
@@ -307,6 +379,100 @@ FigureCentring <- ggplot() +
 print(FigureCentring)
 ```
 
+# model with within and between individual effect and agressiveness m8
+```{r}
+m8 <- glmmTMB::glmmTMB(
+   delta_layclutch ~ temperature_cen * TH_mean_agg_time + avg_temperature * TH_mean_agg_time + (1|TH_ID) + (1|system), 
+  family = gaussian(link = "identity"),
+  data = data_analysis
+)
+#as interaction has little effect, go for model with + 
+m8.2 <- glmmTMB::glmmTMB(
+   delta_layclutch ~ temperature_cen + avg_temperature + TH_mean_agg_time + (1|TH_ID) + (1|system), 
+  family = gaussian(link = "identity"),
+  data = data_analysis
+)
 
+m8
+summary(m8)
+confint(m8)
 
-#repeat for temperature X aggressiveness if have time 
+m8.2
+summary(m8.2)
+confint(m8.2)
+```
+
+# visualising the within and between individual effect of m8
+
+```{r}
+library(data.table)
+library(ggeffects)
+library(ggplot2)
+
+# Predictions for between-individual temperature effect
+pred_between <- as.data.table(
+  ggpredict(m8.2, terms = c("avg_temperature [all]"))
+)
+
+# Predictions for within-individual temperature effect
+pred_within <- as.data.table(
+  ggpredict(m8.2, terms = c("temperature_cen [all]"))
+)
+
+# Shift within-individual x-axis to comparable temperature range
+temp_midrange <- mean(c(
+  min(data_analysis$daily_temperature, na.rm = TRUE),
+  max(data_analysis$daily_temperature, na.rm = TRUE)
+))
+
+pred_within$temp_absolute <- pred_within$x + temp_midrange
+
+# Plot
+FigureCentring <- ggplot() +
+
+  # Between-individual effect (dashed)
+  geom_ribbon(
+    data = pred_between,
+    aes(x = x, ymin = conf.low, ymax = conf.high),
+    alpha = 0.15
+  ) +
+geom_line(
+  data = pred_between,
+  aes(x = x, y = predicted, linetype = "Between-individual"),
+  linewidth = 0.9
+) +
+
+  # Within-individual effect (solid)
+  geom_ribbon(
+    data = pred_within,
+    aes(x = temp_absolute, ymin = conf.low, ymax = conf.high),
+    alpha = 0.15
+  ) +
+geom_line(
+  data = pred_within,
+  aes(x = temp_absolute, y = predicted, linetype = "Within-individual"),
+  linewidth = 1.2
+)+
+
+  scale_colour_npg() +
+  scale_fill_npg() +
+  scale_linetype_manual(
+  name = "Temperature effect",
+  values = c(
+    "Between-individual" = "dashed",
+    "Within-individual" = "solid"
+  )
+)+
+
+  labs(
+    x = "Temperature",
+    y = "Time between laying events",
+  ) +
+
+  theme_classic()
+
+print(FigureCentring)
+```
+
+#is good enough for project, overlap shows betweeen and within is sim so plasticity and no pop var
+#make table with all your models and the CIs of the diff things
