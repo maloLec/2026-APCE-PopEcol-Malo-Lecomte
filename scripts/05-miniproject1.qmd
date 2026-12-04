@@ -90,8 +90,11 @@ data_analysis |>
 
 # check for outliers
 ```{r}
-#for example: 
 hist(data_analysis$delta_layclutch)
+
+#remove outlier 
+data_analysis <- data_analysis |>
+  filter(delta_layclutch < 40 ) 
 ```
 
 # step 1: linear regression
@@ -179,8 +182,10 @@ var_system <- as.numeric(glmmTMB::VarCorr(m3)$cond$system[1, 1])
 var_residual <- sigma(m3)^2
 
 # Calculate adjusted repeatability (ie var without the year component)
-R_m3 <- var_individual / (var_individual + var_residual)
+R_m3 <- var_individual / (var_individual + var_system + var_residual)
 R_m3
+R_m3_syst <- var_system / (var_individual + var_system + var_residual)
+R_m3_syst
 ```
 
 # model temperature + rand effect ID m4
@@ -216,7 +221,7 @@ R_m4
 # model temperature x origin + rand effect ID m5
 ```{r}
 m5 <- glmmTMB::glmmTMB(
-  delta_layclutch ~ daily_temperature * TH_pop + (1|TH_ID), 
+  delta_layclutch ~ daily_temperature + TH_pop + (1|TH_ID), 
   family = gaussian(link = "identity"),
   data = data_analysis
 )
@@ -275,8 +280,10 @@ var_system <- as.numeric(glmmTMB::VarCorr(m6)$cond$system[1, 1])
 var_residual <- sigma(m6)^2
 
 # Calculate adjusted repeatability (ie var without the year component)
-R_m6 <- var_individual / (var_individual + var_residual)
+R_m6 <- var_individual / (var_individual + var_system + var_residual)
 R_m6
+R_m6_syst <- var_system / (var_individual + var_system + var_residual)
+R_m6_syst
 ```
 
 # within subject centering
@@ -303,6 +310,27 @@ m7 <- glmmTMB::glmmTMB(
 m7
 summary(m7)
 confint(m7)
+```
+
+# calculating adjusted repeatability of trait based on m7
+```{r}
+# calculate repeatability
+var_components <- as.data.frame(glmmTMB::VarCorr(m7)$cond)
+print(var_components)
+names(var_components)
+
+# Random effect variance
+var_individual <- as.numeric(glmmTMB::VarCorr(m7)$cond$TH_ID[1, 1])
+var_system <- as.numeric(glmmTMB::VarCorr(m7)$cond$system[1, 1])
+
+# Residual variance
+var_residual <- sigma(m7)^2
+
+# Calculate adjusted repeatability (ie var without the year component)
+R_m7 <- var_individual / (var_individual + var_system + var_residual)
+R_m7
+R_m7_syst <- var_system / (var_individual + var_system + var_residual)
+R_m7_syst
 ```
 
 # visualising the within and between individual effect of m7
@@ -402,6 +430,26 @@ summary(m8.2)
 confint(m8.2)
 ```
 
+# calculating adjusted repeatability of trait based on m8.2
+```{r}
+# calculate repeatability
+var_components <- as.data.frame(glmmTMB::VarCorr(m8.2)$cond)
+print(var_components)
+names(var_components)
+
+# Random effect variance
+var_individual <- as.numeric(glmmTMB::VarCorr(m8.2)$cond$TH_ID[1, 1])
+var_system <- as.numeric(glmmTMB::VarCorr(m8.2)$cond$system[1, 1])
+
+# Residual variance
+var_residual <- sigma(m8.2)^2
+
+# Calculate adjusted repeatability (ie var without the year component)
+R_m8.2 <- var_individual / (var_individual + var_system + var_residual)
+R_m8.2
+R_m8.2_syst <- var_system / (var_individual + var_system + var_residual)
+R_m8.2_syst
+```
 # visualising the within and between individual effect of m8
 
 ```{r}
