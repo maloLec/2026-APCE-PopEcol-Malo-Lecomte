@@ -357,27 +357,35 @@ geom_line(
 )+
 
   labs(
-    x = "Temperature",
-    y = "Time between laying events",
+    title = "Time between clutches as funtion of temperature",
+    x = "Temperature (°C)",
+    y = "Time between laying events (days)",
     colour = "Origin",
     fill = "Origin"
   ) +
+  theme_classic() 
 
-  theme_classic()
 
 print(FigureCentring)
+ggsave(
+  here::here("figures", "FigureCentring.png"),
+  FigureCentring,
+  width = 8,
+  height = 6,
+  dpi = 300
+)
 ```
 
 # model with within and between individual effect and agressiveness m8
 ```{r}
 m8 <- glmmTMB::glmmTMB(
-   delta_layclutch ~ temperature_cen * TH_mean_agg_time + avg_temperature * TH_mean_agg_time + (1|TH_ID) + (1|system), 
+   delta_layclutch ~ temperature_cen * TH_mean_agg_time + avg_temperature * TH_mean_agg_time + (1|TH_ID), # + (1|system), 
   family = gaussian(link = "identity"),
   data = data_analysis
 )
 #as interaction has little effect, go for model with + 
 m8.2 <- glmmTMB::glmmTMB(
-   delta_layclutch ~ temperature_cen + avg_temperature + TH_mean_agg_time + (1|TH_ID) + (1|system), 
+   delta_layclutch ~ temperature_cen + avg_temperature + TH_mean_agg_time + (1|TH_ID), # + (1|system), 
   family = gaussian(link = "identity"),
   data = data_analysis
 )
@@ -481,6 +489,71 @@ geom_line(
 print(FigureCentring)
 ```
 
+# CI visualisation
+
+```{r}
+# Arrange rows: m7 effects together, then m5 and m8.2
+ci_table <- ci_table |>
+  mutate(
+    predictor = case_when(
+      model == "m7" ~ paste0(term, " (m7)"),
+      model == "m5: Daily temperature" ~ "Daily temperature (m5)",
+      model == "m8.2: Aggression" ~ "Aggression (m8.2)"
+    ),
+    predictor = factor(
+      predictor,
+      levels = c(
+        "daily_temperature (m7)",
+        "temperature_cen (m7)",
+        "avg_temperature (m7)",
+        "TH_popresident (m7)",
+        "Daily temperature (m5)",
+        "Aggression (m8.2)"
+      )
+    )
+  )
+
+# Plot
+ci_visual <- ggplot(ci_table, aes(x = estimate, y = predictor, color = model)) +
+  geom_vline(
+    xintercept = 0,
+    linetype = "dashed",
+    color = "grey50"
+  ) +
+  geom_segment(
+    aes(
+      x = conf.low,
+      xend = conf.high,
+      y = as.numeric(predictor),
+      yend = as.numeric(predictor)
+    ),
+    linewidth = 0.8
+  ) +
+  geom_point(
+    aes(y = as.numeric(predictor)),
+    size = 3
+  ) +
+  scale_y_continuous(
+    breaks = 1:6,
+    labels = levels(ci_table$predictor)
+  ) +
+  theme_classic() +
+  labs(
+    x = "Estimate with 95% confidence interval",
+    y = "Predictor",
+    color = "Model"
+  )
+
+print(ci_visual)
+
+ggsave(
+  here::here("figures", "FigureCI.png"),
+  ci_visual,
+  width = 8,
+  height = 6,
+  dpi = 300
+)
+```
 # old code 
 removed systemm from models as showed to have no repeatability 
 ## model temperature x origin + rand effect ID + rand effect plot m6
